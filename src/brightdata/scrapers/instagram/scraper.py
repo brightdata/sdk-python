@@ -97,34 +97,7 @@ class InstagramScraper(BaseWebScraper):
             normalize_func=self.normalize_result,
         )
 
-        # Transform result based on input type
-        if is_single and isinstance(result.data, list) and len(result.data) == 1:
-            # Single URL: unwrap single item
-            result.url = url if isinstance(url, str) else url[0]
-            result.data = result.data[0]
-            return result
-        elif not is_single and isinstance(result.data, list):
-            # Multiple URLs: create individual ScrapeResult for each
-            results = []
-            for url_item, data_item in zip(url_list, result.data):
-                individual_result = ScrapeResult(
-                    success=True,
-                    data=data_item,
-                    url=url_item,
-                    error=None,
-                    platform=result.platform,
-                    method=result.method,
-                    trigger_sent_at=result.trigger_sent_at,
-                    snapshot_id_received_at=result.snapshot_id_received_at,
-                    snapshot_polled_at=result.snapshot_polled_at,
-                    data_fetched_at=result.data_fetched_at,
-                    snapshot_id=result.snapshot_id,
-                    cost=result.cost / len(result.data) if result.cost else None,
-                )
-                results.append(individual_result)
-            return results
-
-        return result
+        return self._results_for_urls(url, result)
 
     # ============================================================================
     # PROFILES (URL-based extraction)

@@ -161,6 +161,14 @@ The SDK includes ready-to-use scrapers for popular websites: Amazon, LinkedIn, I
 
 **Pattern:** `client.scrape.<platform>.<method>(url)`
 
+For URL batches such as `client.scrape.linkedin.profiles([url_a, url_b])`, results follow
+input order even if the snapshot arrives out of order. Check each result's `success`
+before using its data. Missing matches and error rows produce failed results.
+Rows are matched by exact `input_url` or `input.url`. Without either key a row can
+only be attributed when there is one distinct input URL. Multiple rows for one
+URL are grouped in `data`. Repeated inputs consume rows in snapshot order, with
+any extra rows grouped on the last occurrence.
+
 **Example: Amazon**
 ```python
 async with BrightDataClient() as client:
