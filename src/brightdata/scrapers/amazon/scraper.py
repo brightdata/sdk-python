@@ -230,9 +230,6 @@ class AmazonScraper(BaseWebScraper):
         url_list = [url] if isinstance(url, str) else url
         payload = [{"url": u} for u in url_list]
 
-        # Use reviews dataset with standard async workflow
-        is_single = isinstance(url, str)
-
         sdk_function = get_caller_function_name()
 
         result = await self.workflow_executor.execute(
@@ -245,34 +242,7 @@ class AmazonScraper(BaseWebScraper):
             normalize_func=self.normalize_result,
         )
 
-        # Return single or list based on input
-        if is_single and isinstance(result.data, list) and len(result.data) == 1:
-            result.url = url if isinstance(url, str) else url[0]
-            result.data = result.data[0]
-            return result
-        elif not is_single and isinstance(result.data, list):
-            from ...models import ScrapeResult
-
-            results = []
-            url_list = url if isinstance(url, list) else [url]
-            for url_item, data_item in zip(url_list, result.data):
-                results.append(
-                    ScrapeResult(
-                        success=True,
-                        data=data_item,
-                        url=url_item,
-                        platform=result.platform,
-                        method=result.method,
-                        trigger_sent_at=result.trigger_sent_at,
-                        snapshot_id_received_at=result.snapshot_id_received_at,
-                        snapshot_polled_at=result.snapshot_polled_at,
-                        data_fetched_at=result.data_fetched_at,
-                        snapshot_id=result.snapshot_id,
-                        cost=result.cost / len(result.data) if result.cost else None,
-                    )
-                )
-            return results
-        return result
+        return self._results_for_urls(url, result)
 
     def reviews_sync(
         self,
@@ -502,30 +472,4 @@ class AmazonScraper(BaseWebScraper):
             sdk_function=sdk_function,
         )
 
-        # Return single or list based on input
-        if is_single and isinstance(result.data, list) and len(result.data) == 1:
-            result.url = url if isinstance(url, str) else url[0]
-            result.data = result.data[0]
-            return result
-        elif not is_single and isinstance(result.data, list):
-            from ...models import ScrapeResult
-
-            results = []
-            for url_item, data_item in zip(url_list, result.data):
-                results.append(
-                    ScrapeResult(
-                        success=True,
-                        data=data_item,
-                        url=url_item,
-                        platform=result.platform,
-                        method=result.method,
-                        trigger_sent_at=result.trigger_sent_at,
-                        snapshot_id_received_at=result.snapshot_id_received_at,
-                        snapshot_polled_at=result.snapshot_polled_at,
-                        data_fetched_at=result.data_fetched_at,
-                        snapshot_id=result.snapshot_id,
-                        cost=result.cost / len(result.data) if result.cost else None,
-                    )
-                )
-            return results
-        return result
+        return self._results_for_urls(url, result)

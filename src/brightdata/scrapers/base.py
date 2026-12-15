@@ -14,6 +14,8 @@ import concurrent.futures
 import os
 import time
 from abc import ABC
+from collections import Counter, defaultdict, deque
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Union
 
@@ -208,35 +210,72 @@ class BaseWebScraper(ScraperCore, ABC):
             sdk_function=sdk_function,
         )
 
-        if is_single and isinstance(result.data, list) and len(result.data) == 1:
-            # Single URL case - unwrap single item from list
-            result.url = urls
-            result.data = result.data[0]
-            return result
-        elif not is_single and isinstance(result.data, list):
-            # Multiple URLs case - transform to List[ScrapeResult]
-            results = []
-            for i, (url, data_item) in enumerate(zip(url_list, result.data)):
-                individual_result = ScrapeResult(
-                    success=True,
-                    data=data_item,
-                    url=url,
-                    error=None,
-                    platform=result.platform,
-                    method=result.method,
-                    # Copy timing information from parent
-                    trigger_sent_at=result.trigger_sent_at,
-                    snapshot_id_received_at=result.snapshot_id_received_at,
-                    snapshot_polled_at=result.snapshot_polled_at,
-                    data_fetched_at=result.data_fetched_at,
-                    snapshot_id=result.snapshot_id,
-                    # Divide cost equally across results
-                    cost=result.cost / len(result.data) if result.cost else None,
-                )
-                results.append(individual_result)
-            return results
+        return self._results_for_urls(urls, result)
 
-        return result
+    @staticmethod
+    def _results_for_urls(
+        urls: Union[str, List[str]], result: ScrapeResult
+    ) -> Union[ScrapeResult, List[ScrapeResult]]:
+        """Correlate unordered snapshot rows without assigning data by position."""
+        if isinstance(urls, str):
+            if isinstance(result.data, list) and len(result.data) == 1:
+                result.url = urls
+                result.data = result.data[0]
+            return result
+
+        if not result.success:
+            # Preserve the job status, exception and timing on every failed input.
+            cost = result.cost / len(urls) if result.cost is not None and urls else None
+            return [replace(result, url=url, data=None, cost=cost) for url in urls]
+
+        rows = result.data if isinstance(result.data, list) else [result.data]
+        remaining = Counter(urls)
+        by_url: Dict[str, deque[dict]] = defaultdict(deque)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            key = row.get("input_url")
+            if not key and isinstance(row.get("input"), dict):
+                key = row["input"].get("url")
+            # A top-level url can identify the output (e.g. a post), not the input.
+            if not key and len(remaining) == 1:
+                key = urls[0]
+            if isinstance(key, str) and key in remaining:
+                by_url[key].append(row)
+
+        unit_cost = result.cost / len(rows) if rows and result.cost is not None else None
+        results = []
+        for url in urls:
+            queue = by_url[url]
+            remaining[url] -= 1
+            # Repeated URLs consume rows in arrival order. Keep additional rows
+            # (e.g. multiple reviews) together on the last occurrence.
+            if queue and remaining[url]:
+                matched = [queue.popleft()]
+            else:
+                matched = list(queue)
+
+            error = None
+            if not matched:
+                error = "No matching snapshot row for this input URL"
+            for row in matched:
+                if "error" in row:
+                    error = str(row["error"] or row.get("error_code") or "Scrape failed")
+                    break
+
+            results.append(
+                replace(
+                    result,
+                    url=url,
+                    success=error is None,
+                    status="ready" if error is None else "error",
+                    error=error,
+                    data=matched[0] if len(matched) == 1 else matched or None,
+                    row_count=len(matched),
+                    cost=unit_cost * len(matched) if unit_cost is not None else None,
+                )
+            )
+        return results
 
     def scrape(
         self, urls: Union[str, List[str]], **kwargs
