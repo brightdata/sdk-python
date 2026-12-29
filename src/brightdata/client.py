@@ -106,7 +106,8 @@ class BrightDataClient:
             web_unlocker_zone: Zone name for web unlocker (default: "sdk_unlocker")
             serp_zone: Zone name for SERP API (default: "sdk_serp")
             browser_username: Browser API username (or set BRIGHTDATA_BROWSERAPI_USERNAME env var).
-                              Find at: https://brightdata.com/cp/zones
+                              Find at: https://brightdata.com/cp/zones. Optional: not needed
+                              when using client.browser.resolve_connect_url(zone=...)
             browser_password: Browser API password (or set BRIGHTDATA_BROWSERAPI_PASSWORD env var)
             browser_host: Browser API host (default: "brd.superproxy.io")
             browser_port: Browser API port (default: 9222)
@@ -382,41 +383,38 @@ class BrightDataClient:
         Builds CDP WebSocket URLs for connecting to Bright Data's cloud browsers
         with Playwright, Puppeteer, or Selenium.
 
-        Credentials are resolved in order:
-        1. ``browser_username`` / ``browser_password`` passed to the client
-        2. ``BRIGHTDATA_BROWSERAPI_USERNAME`` / ``BRIGHTDATA_BROWSERAPI_PASSWORD`` env vars
+        Two ways to get the URL:
+
+        - ``await client.browser.resolve_connect_url(zone=...)`` looks the zone's
+          credentials up with your API token. Nothing else to configure.
+        - ``client.browser.get_connect_url()`` uses explicit credentials, resolved
+          in order:
+            1. ``browser_username`` / ``browser_password`` passed to the client
+            2. ``BRIGHTDATA_BROWSERAPI_USERNAME`` / ``BRIGHTDATA_BROWSERAPI_PASSWORD`` env vars
 
         Returns:
             BrowserService instance
 
-        Raises:
-            ValidationError: If no browser credentials are available
-
         Example:
+            >>> async with BrightDataClient() as client:  # API token only
+            ...     url = await client.browser.resolve_connect_url(zone="my_browser_zone")
+            >>>
+            >>> # Or with explicit credentials (no network call):
             >>> client = BrightDataClient(
-            ...     browser_username="brd-customer-hl_1cdf8003-zone-scraping_browser1",
-            ...     browser_password="f05i50grymt3",
+            ...     browser_username="brd-customer-<id>-zone-<zone>",
+            ...     browser_password="<password>",
             ... )
             >>> url = client.browser.get_connect_url()
             >>> # Connect with Playwright:
             >>> browser = await pw.chromium.connect_over_cdp(url)
         """
         if self._browser_service is None:
-            username = self._browser_username or os.getenv("BRIGHTDATA_BROWSERAPI_USERNAME")
-            password = self._browser_password or os.getenv("BRIGHTDATA_BROWSERAPI_PASSWORD")
-            if not username or not password:
-                raise ValidationError(
-                    "Browser API credentials not provided. "
-                    "Pass browser_username and browser_password to the client, or set "
-                    "BRIGHTDATA_BROWSERAPI_USERNAME and BRIGHTDATA_BROWSERAPI_PASSWORD "
-                    "environment variables. "
-                    "Find credentials at: https://brightdata.com/cp/zones"
-                )
             self._browser_service = BrowserService(
-                username=username,
-                password=password,
+                username=self._browser_username or os.getenv("BRIGHTDATA_BROWSERAPI_USERNAME"),
+                password=self._browser_password or os.getenv("BRIGHTDATA_BROWSERAPI_PASSWORD"),
                 host=self._browser_host or BrowserService.DEFAULT_HOST,
                 port=self._browser_port or BrowserService.DEFAULT_PORT,
+                engine=self.engine,
             )
         return self._browser_service
 

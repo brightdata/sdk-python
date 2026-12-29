@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Literal, Optional
 logger = logging.getLogger(__name__)
 
 from .bright_search.models import BrightSearchMode, BrightSearchPage, BrightSearchQuery
-from .browser.service import BrowserService
 from .client import BrightDataClient
 from .discover.models import DiscoverResult, DiscoverSnapshot
 from .models import ScrapeResult, SearchResult
@@ -60,7 +59,9 @@ class SyncBrightDataClient:
             timeout: Default request timeout in seconds
             web_unlocker_zone: Zone name for Web Unlocker API
             serp_zone: Zone name for SERP API
-            browser_username: Browser API username (or set BRIGHTDATA_BROWSERAPI_USERNAME env var)
+            browser_username: Browser API username (or set BRIGHTDATA_BROWSERAPI_USERNAME env var).
+                              Optional: not needed when using
+                              client.browser.resolve_connect_url(zone=...)
             browser_password: Browser API password (or set BRIGHTDATA_BROWSERAPI_PASSWORD env var)
             browser_host: Browser API host (default: "brd.superproxy.io")
             browser_port: Browser API port (default: 9222)
@@ -109,6 +110,7 @@ class SyncBrightDataClient:
         self._crawler: Optional["SyncCrawlerService"] = None
         self._scraper_studio: Optional["SyncScraperStudioService"] = None
         self._datasets: Optional["SyncDatasetsClient"] = None
+        self._browser: Optional["SyncBrowserService"] = None
 
     def __enter__(self):
         """Initialize persistent event loop and async client."""
@@ -243,9 +245,11 @@ class SyncBrightDataClient:
     # ========================================
 
     @property
-    def browser(self) -> BrowserService:
+    def browser(self) -> "SyncBrowserService":
         """Access Browser API service (builds CDP WebSocket URLs)."""
-        return self._async_client.browser
+        if self._browser is None:
+            self._browser = SyncBrowserService(self._async_client.browser, self._run)
+        return self._browser
 
     @property
     def scrape(self) -> "SyncScrapeService":
@@ -294,6 +298,29 @@ class SyncBrightDataClient:
         token_preview = f"{self.token[:10]}...{self.token[-5:]}" if self.token else "None"
         status = "Initialized" if self._loop else "Not initialized"
         return f"<SyncBrightDataClient token={token_preview} status='{status}'>"
+
+
+# ============================================================================
+# SYNC BROWSER SERVICE
+# ============================================================================
+
+
+class SyncBrowserService:
+    """Sync wrapper for BrowserService."""
+
+    def __init__(self, async_service, run):
+        # `run` is the client's _run, not its loop: get_connect_url() needs no
+        # loop and must keep working on a client that was never entered.
+        self._async = async_service
+        self._run = run
+
+    def get_connect_url(self, country: Optional[str] = None) -> str:
+        """Return the CDP URL built from the credentials given to the client."""
+        return self._async.get_connect_url(country)
+
+    def resolve_connect_url(self, zone: str, country: Optional[str] = None) -> str:
+        """Look up a zone's credentials with the API token and return the CDP URL."""
+        return self._run(self._async.resolve_connect_url(zone, country))
 
 
 # ============================================================================
