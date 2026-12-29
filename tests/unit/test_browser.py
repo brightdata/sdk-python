@@ -273,13 +273,16 @@ class TestResolveConnectUrl:
         assert "browser_username" in message
         assert exc_info.value.status_code == 403
 
-    async def test_unauthorized_status_lookup_points_to_explicit_credentials(self):
+    async def test_rejected_token_passes_through_unchanged(self):
+        """A 401 is about the token itself; the engine's error already explains it."""
         service, calls = _service({"/status": (401, "Unauthorized")})
 
-        with pytest.raises(AuthenticationError, match="browser_username") as exc_info:
+        with pytest.raises(AuthenticationError) as exc_info:
             await service.resolve_connect_url("my_browser")
 
         assert exc_info.value.status_code == 401
+        assert exc_info.value.__cause__ is None
+        assert "browser_username" not in str(exc_info.value)
         assert _endpoints(calls) == ["/status"]
 
     async def test_server_error_propagates_as_api_error(self):

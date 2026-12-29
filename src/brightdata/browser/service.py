@@ -130,9 +130,11 @@ class BrowserService:
             ValidationError: If ``zone`` is empty.
             ZoneError: If the zone does not exist. The message lists the
                        account's Browser API zones.
-            AuthenticationError: If the API token may not read the zone's
-                                 credentials. Explicit ``browser_username`` /
-                                 ``browser_password`` remain an alternative.
+            AuthenticationError: If the API rejects the token (401), or the
+                                 token may not read the zone's credentials
+                                 (403). In the second case explicit
+                                 ``browser_username`` / ``browser_password``
+                                 remain an alternative.
             APIError: If the API request fails for another reason.
 
         Example:
@@ -158,6 +160,9 @@ class BrowserService:
             customer = await self._lookup_customer()
             password = await self._lookup_zone_password(zone)
         except AuthenticationError as e:
+            if e.status_code == HTTPStatus.UNAUTHORIZED:
+                # The token itself was rejected: that error already says so.
+                raise
             raise AuthenticationError(
                 "The API token was not allowed to look up Browser API credentials for zone "
                 f"'{zone}' (HTTP {e.status_code}). Check the token and its permissions, or pass "
