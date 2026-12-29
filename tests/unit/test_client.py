@@ -415,8 +415,8 @@ class TestRepr:
     def test_includes_token_preview(self):
         c = BrightDataClient(token="tok_1234567890_abcde")
         r = repr(c)
-        assert "tok_12345" in r
-        assert "abcde" in r
+        assert "tok_****bcde" in r
+        assert "tok_1234567890_abcde" not in r
 
     def test_shows_not_tested_by_default(self):
         c = BrightDataClient(token="tok_1234567890")

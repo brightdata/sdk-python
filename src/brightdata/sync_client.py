@@ -16,6 +16,7 @@ from .client import BrightDataClient
 from .discover.models import DiscoverResult, DiscoverSnapshot
 from .models import ScrapeResult, SearchResult
 from .types import AccountInfo
+from .utils.api_token import mask_token
 
 
 class SyncBrightDataClient:
@@ -291,7 +292,7 @@ class SyncBrightDataClient:
 
     def __repr__(self) -> str:
         """String representation."""
-        token_preview = f"{self.token[:10]}...{self.token[-5:]}" if self.token else "None"
+        token_preview = mask_token(self.token) if self.token else "None"
         status = "Initialized" if self._loop else "Not initialized"
         return f"<SyncBrightDataClient token={token_preview} status='{status}'>"
 

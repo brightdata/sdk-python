@@ -18,7 +18,8 @@ from ..exceptions import (
     RequestTimeoutError,
     SSLError,
 )
-from ..utils.http import diagnostic_response_headers, parse_retry_after, status_phrase
+from ..utils.api_token import api_reason, auth_failure_message
+from ..utils.http import diagnostic_response_headers, parse_retry_after
 from ..utils.ssl_helpers import get_ssl_error_message, is_ssl_certificate_error
 
 # Rate limiting support
@@ -64,6 +65,7 @@ class AsyncEngine:
         ssl_verify: bool = True,
         ssl_ca_cert: Optional[str] = None,
         auth_source: Optional[str] = None,
+        token_origin: Optional[str] = None,
     ):
         """
         Initialize async engine.
@@ -82,8 +84,12 @@ class AsyncEngine:
                         "cli_credentials"). Reported in the User-Agent for
                         onboarding metrics; the token itself is never logged.
                         None (e.g. standalone scraper usage) omits the field.
+            token_origin: Where the token came from, in words (e.g. "the
+                        BRIGHTDATA_API_TOKEN environment variable"). Named in
+                        the error when the API rejects the token.
         """
         self.bearer_token = bearer_token
+        self._token_origin = token_origin
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self._session: Optional[aiohttp.ClientSession] = None
         self._ssl_verify = ssl_verify
@@ -415,6 +421,8 @@ class AsyncEngine:
             TimeoutError: If request times out
         """
         request_timeout = timeout or self.timeout
+        bearer_token = self.bearer_token
+        token_origin = self._token_origin
 
         # Return context manager that handles errors and rate limiting when entered
         class ResponseContextManager:
@@ -504,9 +512,22 @@ class AsyncEngine:
                     detail = " ".join(text.split())[:200]
                     suffix = f": {detail}" if detail else ""
 
-                    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+                    if status == HTTPStatus.UNAUTHORIZED:
+                        # The token was not accepted: say which one and why.
                         raise AuthenticationError(
-                            f"{status_phrase(status)} ({status})", **context
+                            auth_failure_message(
+                                status, api_reason(text), bearer_token, token_origin
+                            ),
+                            **context,
+                        ) from body_error
+
+                    if status == HTTPStatus.FORBIDDEN:
+                        # Not necessarily the token: an unknown zone also answers 403.
+                        reason = api_reason(text)
+                        raise AuthenticationError(
+                            f"The API refused the request (HTTP {status})"
+                            + (f": {reason}" if reason else ""),
+                            **context,
                         ) from body_error
 
                     if status == HTTPStatus.TOO_MANY_REQUESTS:

@@ -25,6 +25,7 @@ from ..constants import (
 from ..core.engine import AsyncEngine
 from ..exceptions import APIError, ValidationError
 from ..models import ScrapeResult
+from ..utils.api_token import clean_token
 from ..utils.function_detection import get_caller_function_name
 from ..utils.validation import validate_url, validate_url_list
 from .api_client import DatasetAPIClient
@@ -61,9 +62,15 @@ class ScraperCore:
                    If None, creates a new engine (for standalone usage).
 
         Raises:
-            ValidationError: If token not provided and not in environment
+            ValidationError: If token not provided and not in environment, or
+                if it contains a character that cannot be sent
         """
-        self.bearer_token = bearer_token or os.getenv("BRIGHTDATA_API_TOKEN")
+        if bearer_token:
+            origin = "the `bearer_token` argument"
+        else:
+            bearer_token = os.getenv("BRIGHTDATA_API_TOKEN")
+            origin = "the BRIGHTDATA_API_TOKEN environment variable"
+        self.bearer_token = clean_token(bearer_token, origin)
         if not self.bearer_token:
             raise ValidationError(
                 f"Bearer token required for {self.PLATFORM_NAME or 'scraper'}. "
@@ -71,7 +78,9 @@ class ScraperCore:
             )
 
         # Reuse engine if provided (for resource efficiency), otherwise create new one
-        self.engine = engine if engine is not None else AsyncEngine(self.bearer_token)
+        self.engine = (
+            engine if engine is not None else AsyncEngine(self.bearer_token, token_origin=origin)
+        )
         self.api_client = DatasetAPIClient(self.engine)
         self.workflow_executor = WorkflowExecutor(
             api_client=self.api_client,
