@@ -37,6 +37,7 @@ from .scraper_studio.service import ScraperStudioService
 from .scrapers.service import ScrapeService
 from .serp.service import SearchService
 from .types import AccountInfo
+from .utils.api_token import clean_token, mask_token
 from .web_unlocker.service import WebUnlockerService
 
 
@@ -134,7 +135,7 @@ class BrightDataClient:
             ...     validate_token=True
             ... )
         """
-        self.token, self.auth_source = self._load_token(token)
+        self.token, self.auth_source, token_origin = self._load_token(token)
         self.timeout = timeout
         self.web_unlocker_zone = web_unlocker_zone or self.DEFAULT_WEB_UNLOCKER_ZONE
         self.serp_zone = serp_zone or self.DEFAULT_SERP_ZONE
@@ -152,6 +153,7 @@ class BrightDataClient:
             ssl_verify=ssl_verify,
             ssl_ca_cert=ssl_ca_cert,
             auth_source=self.auth_source,
+            token_origin=token_origin,
         )
 
         self._scrape_service: Optional[ScrapeService] = None
@@ -197,12 +199,14 @@ class BrightDataClient:
             token: Explicit token (takes precedence)
 
         Returns:
-            Tuple of (token, auth_source) where auth_source is "param",
+            Tuple of (token, auth_source, origin). auth_source is "param",
             "env", or "cli_credentials" — reported in the User-Agent so
-            SDK onboarding is measurable. The token itself is never logged.
+            SDK onboarding is measurable. origin names the source in words,
+            for error messages. The token itself is never logged.
 
         Raises:
-            ValidationError: If no token found
+            ValidationError: If no token found, or the token found contains
+                a character that cannot be sent
         """
         if token:
             if not isinstance(token, str) or len(token.strip()) < 10:
@@ -210,17 +214,21 @@ class BrightDataClient:
                     f"Invalid token format. Token must be a string with at least 10 characters. "
                     f"Got: {type(token).__name__} with length {len(str(token))}"
                 )
-            return token.strip(), "param"
+            origin = "the `token` argument"
+            return clean_token(token, origin), "param", origin
 
-        # Try loading from environment variables
-        env_token = os.getenv(self.TOKEN_ENV_VAR) or os.getenv(self.TOKEN_ENV_VAR_ALT)
-        if env_token:
-            return env_token.strip(), "env"
+        # Try each environment variable in turn; a blank value counts as absent
+        for name in (self.TOKEN_ENV_VAR, self.TOKEN_ENV_VAR_ALT):
+            origin = f"the {name} environment variable"
+            env_token = clean_token(os.getenv(name), origin)
+            if env_token:
+                return env_token, "env", origin
 
         # Fall back to the CLI's stored credentials (read-only)
-        cli_token = read_cli_credentials()
+        origin = "the Bright Data CLI login"
+        cli_token = clean_token(read_cli_credentials(), origin)
         if cli_token:
-            return cli_token, "cli_credentials"
+            return cli_token, "cli_credentials", origin
 
         # No token found - fail fast with helpful message
         raise ValidationError(
@@ -777,7 +785,12 @@ class BrightDataClient:
                 await self.engine.__aexit__(None, None, None)
                 raise AuthenticationError("Token validation failed. Please check your API token.")
 
-        await self._ensure_zones()
+        try:
+            await self._ensure_zones()
+        except BaseException:
+            # __aexit__ is not called when entry raises: close what entry opened.
+            await self.engine.__aexit__(None, None, None)
+            raise
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -786,6 +799,6 @@ class BrightDataClient:
 
     def __repr__(self) -> str:
         """String representation for debugging."""
-        token_preview = f"{self.token[:10]}...{self.token[-5:]}" if self.token else "None"
+        token_preview = mask_token(self.token) if self.token else "None"
         status = "Connected" if self._is_connected else "Not tested"
         return f"<BrightDataClient token={token_preview} status='{status}'>"

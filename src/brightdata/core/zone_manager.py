@@ -105,12 +105,15 @@ class ZoneManager:
                 logger.info("Skipping zone verification (skip_verification=True)")
 
         except AuthenticationError as e:
-            # Permission errors are critical - show clear message
-            logger.error(
-                "\n❌ ZONE CREATION BLOCKED: API token lacks required permissions\n"
-                f"   Error: {e}\n"
-                "   Fix: Update your token permissions at https://brightdata.com/cp/setting/users"
-            )
+            # A 401 means the token itself was not accepted, and the error says
+            # so. Only a permission problem gets the permissions message.
+            if e.status_code != HTTPStatus.UNAUTHORIZED:
+                logger.error(
+                    "\n❌ ZONE CREATION BLOCKED: API token lacks required permissions\n"
+                    f"   Error: {e}\n"
+                    "   Fix: Update your token permissions at "
+                    "https://brightdata.com/cp/setting/users"
+                )
             raise
         except (ZoneError, APIError):
             raise
