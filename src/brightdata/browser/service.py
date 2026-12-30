@@ -2,6 +2,7 @@
 
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Dict, Optional
+from urllib.parse import quote
 
 from ..exceptions import APIError, AuthenticationError, ValidationError, ZoneError
 
@@ -9,6 +10,10 @@ if TYPE_CHECKING:
     from ..core.engine import AsyncEngine
 
 ZONES_PAGE = "https://brightdata.com/cp/zones"
+
+# Kept as they are in the URL's username and password, besides letters, digits and
+# "-._~": the URL standard allows them there. Everything else is percent-encoded.
+_USERINFO_SAFE = "!$&'()*+,"
 
 NO_CREDENTIALS_MESSAGE = (
     "Browser API credentials not provided. "
@@ -176,11 +181,14 @@ class BrowserService:
         return self._build_url(f"brd-customer-{customer}-zone-{zone}", password, country)
 
     def _build_url(self, username: str, password: str, country: Optional[str]) -> str:
-        # Credentials go in as written. The clients that consume this URL
-        # (Playwright's websocket client, Python `websockets`) send them
-        # undecoded, so percent-encoding would turn a valid password into a wrong one.
         if country:
             username = f"{username}-country-{country}"
+        # Unencoded, a "/", "#" or "?" in the password ends the credentials early, and
+        # a "%" is read as an escape: CDP clients decode the URL's credentials before
+        # sending them (Playwright from 1.66, ws from 8.22, Python websockets 17.4).
+        # Letters and digits, which is what zone passwords are made of, are unchanged.
+        username = quote(username, safe=_USERINFO_SAFE)
+        password = quote(password, safe=_USERINFO_SAFE)
         return f"wss://{username}:{password}@{self._host}:{self._port}"
 
     async def _lookup_customer(self) -> str:

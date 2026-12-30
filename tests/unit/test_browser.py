@@ -9,6 +9,7 @@ the engine's status-to-exception translation is exercised, not imitated.
 import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import unquote, urlsplit
 
 import pytest
 
@@ -128,11 +129,26 @@ class TestGetConnectUrl:
         service = BrowserService("user", "pass", host="browser.example.com", port=1234)
         assert service.get_connect_url() == "wss://user:pass@browser.example.com:1234"
 
-    def test_credentials_are_not_percent_encoded(self):
-        # Playwright's websocket client and Python `websockets` send the URL's
-        # credentials undecoded, so the URL must carry them exactly as given.
-        service = BrowserService("user", "p!ss+w0rd")
-        assert service.get_connect_url() == "wss://user:p!ss+w0rd@brd.superproxy.io:9222"
+    def test_characters_a_url_cannot_carry_are_percent_encoded(self):
+        service = BrowserService("user@corp", "p@ss:w/rd#1%")
+        assert service.get_connect_url() == (
+            "wss://user%40corp:p%40ss%3Aw%2Frd%231%25@brd.superproxy.io:9222"
+        )
+
+    def test_characters_a_url_allows_are_left_as_they_are(self):
+        service = BrowserService("brd-customer-hl_1-zone-z_1", "aZ09-._~!$&'()*+,")
+        assert service.get_connect_url() == (
+            "wss://brd-customer-hl_1-zone-z_1:aZ09-._~!$&'()*+,@brd.superproxy.io:9222"
+        )
+
+    @pytest.mark.parametrize(
+        "password", ["p%ss", "p%41ss", "p/ss", "p#ss", "p?ss", "p ss", "p;ss=", "pässwörd"]
+    )
+    def test_credentials_parse_back_unchanged(self, password):
+        # CDP clients decode the URL's credentials before sending them.
+        parts = urlsplit(BrowserService("user@corp", password).get_connect_url())
+        assert (parts.hostname, parts.port) == ("brd.superproxy.io", 9222)
+        assert (unquote(parts.username), unquote(parts.password)) == ("user@corp", password)
 
     def test_raises_without_credentials(self):
         with pytest.raises(ValidationError, match="Browser API credentials") as exc_info:
@@ -177,6 +193,13 @@ class TestResolveConnectUrl:
         url = await service.resolve_connect_url("my_browser")
 
         assert url.endswith("@browser.example.com:1234")
+
+    async def test_looked_up_password_is_percent_encoded(self):
+        service, _ = _service({"/zone/passwords": (200, {"passwords": ["p/ss#1"]})})
+
+        url = await service.resolve_connect_url("my_browser")
+
+        assert url.endswith(":p%2Fss%231@brd.superproxy.io:9222")
 
     async def test_second_call_for_same_zone_makes_no_request(self):
         service, calls = _service()
