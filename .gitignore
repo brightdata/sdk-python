@@ -8,6 +8,7 @@ tests/*
 !tests/unit/
 tests/unit/*
 !tests/unit/test_bright_search.py
+!tests/unit/test_browser.py
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

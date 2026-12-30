@@ -149,17 +149,16 @@ class TestServiceProperties:
 
 
 class TestBrowserProperty:
-    def test_raises_without_credentials(self):
-        with patch.dict("os.environ", {}, clear=False):
-            # Ensure env vars are not set
-            import os
+    def test_available_without_credentials(self, monkeypatch):
+        monkeypatch.delenv("BRIGHTDATA_BROWSERAPI_USERNAME", raising=False)
+        monkeypatch.delenv("BRIGHTDATA_BROWSERAPI_PASSWORD", raising=False)
 
-            os.environ.pop("BRIGHTDATA_BROWSERAPI_USERNAME", None)
-            os.environ.pop("BRIGHTDATA_BROWSERAPI_PASSWORD", None)
-
-            c = BrightDataClient(token="tok_1234567890")
-            with pytest.raises(ValidationError, match="Browser API credentials"):
-                _ = c.browser
+        c = BrightDataClient(token="tok_1234567890")
+        # A token is enough to reach the service: resolve_connect_url() looks the
+        # credentials up. Only the explicit-credentials call needs them.
+        browser = c.browser
+        with pytest.raises(ValidationError, match="Browser API credentials"):
+            browser.get_connect_url()
 
     def test_accepts_explicit_credentials(self):
         c = BrightDataClient(

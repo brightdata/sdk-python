@@ -191,16 +191,16 @@ async with BrightDataClient() as client:
 
 Cloud-hosted Chrome instances accessible via the Chrome DevTools Protocol (CDP). The SDK builds the connection URL — you drive the browser with Playwright, Puppeteer, or Selenium.
 
+Your API token is all you need. Name your Browser API zone and the SDK looks up its credentials:
+
 ```python
 from brightdata import BrightDataClient
 from playwright.async_api import async_playwright
 
-client = BrightDataClient(
-    browser_username="brd-customer-<id>-zone-<zone>",
-    browser_password="<password>",
-)
-
-url = client.browser.get_connect_url(country="us")  # country is optional
+async with BrightDataClient() as client:
+    url = await client.browser.resolve_connect_url(
+        zone="my_browser_zone", country="us"  # country is optional
+    )
 
 async with async_playwright() as pw:
     browser = await pw.chromium.connect_over_cdp(url)
@@ -208,6 +208,28 @@ async with async_playwright() as pw:
     await page.goto("https://example.com")
     html = await page.content()
     await browser.close()
+```
+
+`zone` is the name of a Browser API zone from your [control panel](https://brightdata.com/cp/zones). Credentials are looked up once per client and cached. An unknown zone raises `ZoneError`, listing the Browser API zones on your account. The URL contains the zone password, so treat it as a secret and do not log it.
+
+With the sync client it is the same call without `await`:
+
+```python
+from brightdata import SyncBrightDataClient
+
+with SyncBrightDataClient() as client:
+    url = client.browser.resolve_connect_url(zone="my_browser_zone")
+```
+
+**With explicit credentials.** To supply the zone username and password yourself, pass them to the client or set the `BRIGHTDATA_BROWSERAPI_USERNAME` and `BRIGHTDATA_BROWSERAPI_PASSWORD` environment variables. This path makes no network call:
+
+```python
+client = BrightDataClient(
+    browser_username="brd-customer-<id>-zone-<zone>",
+    browser_password="<password>",
+)
+
+url = client.browser.get_connect_url(country="us")  # country is optional
 ```
 
 **When to use:** sites that require full browser automation — JS rendering, login flows, interactive clicks. For plain HTML fetches, prefer `client.scrape_url()`.
