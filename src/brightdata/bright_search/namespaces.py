@@ -71,7 +71,7 @@ class BusinessSearchService:
         """Search professional records using the same options as companies().
 
         The default source is linkedin_people. All projected entity fields
-        are optional; matched is a reached count, not generally a total.
+        are optional. meta may include matched, a reached count, not a total.
         """
         return await self._search_service._bright_search().search(
             "people",

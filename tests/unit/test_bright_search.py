@@ -336,6 +336,17 @@ def test_page_preserves_sparse_fields_order_diagnostics_and_unknown_fields(body)
     assert page.meta["matched"] == 43  # no duplicate cached metadata
 
 
+async def test_response_without_source_and_matched_is_valid(service, mock_engine, body):
+    del body["source"], body["meta"]["matched"]
+    mock_engine.post.return_value = MockContextManager(response(body))
+    page = await service.search("company", "query", mode="instant")
+    assert page.source is None
+    assert "matched" not in page.meta
+    assert len(page.documents) == 2
+    assert page.to_dict() == body
+    assert "source=None" in repr(page)
+
+
 @pytest.mark.parametrize("documents", [[], [{"bright_id": "id_only", "data": {}}]])
 def test_empty_pages_and_id_only_documents_are_valid(body, documents):
     body["documents"] = documents
@@ -350,6 +361,7 @@ def test_empty_pages_and_id_only_documents_are_valid(body, documents):
     [
         ("req_id", None),
         ("source", 1),
+        ("source", None),
         ("meta", None),
         ("documents", {}),
         ("documents", [None]),
@@ -370,6 +382,7 @@ async def test_malformed_envelope_raises_api_error(service, mock_engine, body, f
 @pytest.mark.parametrize(
     "field,value",
     [
+        ("matched", None),
         ("matched", True),
         ("matched", "42"),
         ("matched", float("nan")),
