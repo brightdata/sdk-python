@@ -22,10 +22,13 @@ class BrightSearchDebug(TypedDict, total=False):
     __overrides__: Optional[Dict[str, Any]]
 
 
-class BrightSearchMeta(TypedDict):
-    """Paging metadata. matched is a reached count, not generally a total."""
-
+class _OptionalMeta(TypedDict, total=False):
     matched: Union[int, float]
+
+
+class BrightSearchMeta(_OptionalMeta):
+    """Paging metadata. matched is a reached count the API may omit, not a total."""
+
     coverage_percent: Union[int, float]
     offset: int
     limit: int
@@ -61,14 +64,18 @@ class BrightSearchPage:
     def __post_init__(self) -> None:
         if not isinstance(self.raw, dict):
             raise ValueError("response must be an object")
-        for name in ("req_id", "source"):
-            if not isinstance(self.raw.get(name), str):
-                raise ValueError(f"{name} must be a string")
+        if not isinstance(self.raw.get("req_id"), str):
+            raise ValueError("req_id must be a string")
+        # The API may omit source and meta.matched; validate them only when sent.
+        if "source" in self.raw and not isinstance(self.raw["source"], str):
+            raise ValueError("source must be a string")
 
         meta = self.raw.get("meta")
         if not isinstance(meta, dict):
             raise ValueError("meta must be an object")
         for name in ("matched", "coverage_percent"):
+            if name == "matched" and name not in meta:
+                continue
             value = meta.get(name)
             if (
                 isinstance(value, bool)
@@ -97,8 +104,9 @@ class BrightSearchPage:
         return self.raw["req_id"]
 
     @property
-    def source(self) -> str:
-        return self.raw["source"]
+    def source(self) -> Optional[str]:
+        """The index that answered, or None when the API does not report it."""
+        return self.raw.get("source")
 
     @property
     def meta(self) -> BrightSearchMeta:

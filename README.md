@@ -235,7 +235,7 @@ async with BrightDataClient(auto_create_zones=False) as client:
     )
     for document in page.documents:
         print(document["bright_id"], document["data"].get("name"))
-    print(page.req_id, page.meta["matched"], page.meta["coverage_percent"])
+    print(page.req_id, page.meta["coverage_percent"])
 
     products = await client.search.ecommerce.products(
         query={"and": [
@@ -270,9 +270,13 @@ including additional fields. Response headers are separate in `page.response_hea
 Use explicit `offset` and `limit` for paging. Ludicrous allows limits up to 100
 and offsets up to 1000. Instant and Smart expose a 100-record window:
 `offset + limit` must not exceed 100, with a maximum page size of 100 for Instant
-and 10 for Smart. `matched` is generally a reached-count lower bound, not a total, and partial
-coverage is reported in `coverage_percent`. Pages are separate searches against
-the current index and are billed separately, including served empty pages.
+and 10 for Smart. Partial coverage is reported in `coverage_percent`. Pages are
+separate searches against the current index and are billed separately, including
+served empty pages.
+
+The API may omit `source` and `meta.matched`. `page.source` is `None` when it is
+missing. Read the count with `page.meta.get("matched")`; when present, it is a lower
+bound, not a total.
 
 The SDK does not automatically paginate these calls. Bright Search failures set
 `retryable=False`, so the generic `retry_with_backoff` helper does not replay them

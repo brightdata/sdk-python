@@ -19,7 +19,7 @@ async def company_search() -> BrightSearchPage:
             limit=10,
         )
     print(f"Request: {page.req_id}")
-    print(f"Reached: {page.meta['matched']}; coverage: {page.meta['coverage_percent']}%")
+    print(f"Returned: {len(page.documents)}; coverage: {page.meta['coverage_percent']}%")
     for document in page.documents:
         print(document["bright_id"], document["data"].get("name"))
     return page
