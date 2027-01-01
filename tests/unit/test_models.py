@@ -3,6 +3,7 @@
 import json
 from datetime import datetime, timezone
 
+from brightdata.datasets.models import DatasetMetadata
 from brightdata.models import (
     BaseResult,
     CrawlResult,
@@ -243,3 +244,64 @@ class TestMethodFieldTracking:
             method="web_unlocker",
         )
         assert ws.method != wu.method
+
+
+# ---------------------------------------------------------------------------
+# DatasetMetadata / DatasetField (Issue #61)
+# ---------------------------------------------------------------------------
+
+
+class TestDatasetMetadataPii:
+    def test_from_dict_preserves_pii_true(self):
+        metadata = DatasetMetadata.from_dict(
+            {
+                "id": "gd_test",
+                "fields": {
+                    "name": {
+                        "type": "text",
+                        "active": True,
+                        "required": False,
+                        "description": "Person name",
+                        "pii": True,
+                    }
+                },
+            }
+        )
+        assert metadata.fields["name"].pii is True
+
+    def test_from_dict_preserves_pii_false(self):
+        metadata = DatasetMetadata.from_dict(
+            {
+                "id": "gd_test",
+                "fields": {
+                    "likes": {
+                        "type": "number",
+                        "active": True,
+                        "required": False,
+                        "pii": False,
+                    }
+                },
+            }
+        )
+        assert metadata.fields["likes"].pii is False
+
+    def test_from_dict_missing_pii_defaults_false(self):
+        metadata = DatasetMetadata.from_dict(
+            {
+                "id": "gd_test",
+                "fields": {
+                    "title": {
+                        "type": "text",
+                        "active": True,
+                        "required": True,
+                        "description": "Post title",
+                    }
+                },
+            }
+        )
+        field = metadata.fields["title"]
+        assert field.pii is False
+        assert field.type == "text"
+        assert field.active is True
+        assert field.required is True
+        assert field.description == "Post title"
