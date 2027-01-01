@@ -14,7 +14,7 @@ Sync methods use asyncio.run() internally.
 """
 
 import asyncio
-from typing import Any, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from ...constants import DEFAULT_COST_PER_RECORD, DEFAULT_POLL_INTERVAL, DEFAULT_TIMEOUT_MEDIUM
 from ...models import ScrapeResult
@@ -225,10 +225,10 @@ class AmazonScraper(BaseWebScraper):
         else:
             validate_url_list(url)
 
-        # Build payload - Amazon Reviews dataset only accepts URL
-        # Note: pastDays, keyWord, numOfReviews are not supported by the API
+        # collect_by_url accepts url and max_reviews. pastDays and keyWord have
+        # no API equivalent and are not sent.
         url_list = [url] if isinstance(url, str) else url
-        payload = [{"url": u} for u in url_list]
+        payload = self._build_scrape_payload(url_list, max_reviews=numOfReviews)
 
         # Use reviews dataset with standard async workflow
         is_single = isinstance(url, str)
@@ -329,6 +329,7 @@ class AmazonScraper(BaseWebScraper):
             urls=url,
             dataset_id=self.DATASET_ID_REVIEWS,
             sdk_function=sdk_function or "reviews_trigger",
+            max_reviews=numOfReviews,
         )
 
     def reviews_trigger_sync(
@@ -464,6 +465,17 @@ class AmazonScraper(BaseWebScraper):
     # ============================================================================
     # CORE SCRAPING LOGIC (Standard async workflow)
     # ============================================================================
+
+    def _build_scrape_payload(self, urls: List[str], **kwargs) -> List[Dict[str, Any]]:
+        """Build collect_by_url payload, mapping a review cap to max_reviews."""
+        max_reviews = kwargs.get("max_reviews")
+        payload: List[Dict[str, Any]] = []
+        for url in urls:
+            item: Dict[str, Any] = {"url": url}
+            if max_reviews is not None:
+                item["max_reviews"] = max_reviews
+            payload.append(item)
+        return payload
 
     async def _scrape_urls(
         self,
