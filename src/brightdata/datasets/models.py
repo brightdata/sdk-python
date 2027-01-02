@@ -23,6 +23,7 @@ class DatasetField:
     active: bool = True
     required: bool = False
     description: Optional[str] = None
+    pii: bool = False
 
 
 @dataclass
@@ -43,6 +44,7 @@ class DatasetMetadata:
                     active=field_data.get("active", True),
                     required=field_data.get("required", False),
                     description=field_data.get("description"),
+                    pii=field_data.get("pii", False),
                 )
         return cls(id=data.get("id", ""), fields=fields)
 
